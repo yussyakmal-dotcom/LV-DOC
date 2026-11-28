@@ -1,5 +1,5 @@
 # Checkpoint — 2026-11-28 — Phase 00
-Status: Odoo and five OCA addons installed on local development VM; infrastructure verification remains open for backup/restore and functional testing.
+Status: Odoo and five OCA addons installed on local development VM; infrastructure verification remains open for independent backup/restore and functional testing; local recovery clone verified.
 Evidence: operator terminal outputs and browser screenshot supplied in chat; consultant has not directly accessed VM.
 
 ## Verified
@@ -16,7 +16,7 @@ Evidence: operator terminal outputs and browser screenshot supplied in chat; con
 - LV-DOC public and LV-DATA private, GitHub access verified. LV-DOC README and script created; initial audit script commit 1474f9a9d0ea4cb99ac08985bdde9871d6dbb25d. LV-DATA not changed; never clone it to server.
 
 ## Immediate next action
-Verify or create a baseline backup including database and filestore, perform a restore test in an isolated database, then smoke-test OCA reporting and native Odoo PDF output. Audit native POS/MRP behavior and accounting capabilities before business design or further addon installation. Verify network isolation. Close Phase 00 only when remaining gates have evidence.
+Preserve verified local post-OCA recovery clone, verify clone isolation and create an independent backup including database and filestore, perform a restore test in an isolated database, then smoke-test OCA reporting and native Odoo PDF output. Audit native POS/MRP behavior and accounting capabilities before business design or further addon installation. Verify network isolation. Close Phase 00 only when remaining gates have evidence.
 
 ## Open risks
 Limited VM resources; all-interface HTTP without TLS acceptable only on isolated development network; database manager currently intended for development and must be restricted before production. No production hardening, confirmed backup/restore drill, Odoo PDF test, OCA functional test or business design approval yet. Do not interpret installed apps as validated workflows. No sensitive server address, DB name, credentials or raw logs published.
@@ -41,3 +41,6 @@ Source commits:
 Delivery scripts: script/setup/oca20_source_setup.sh (working-directory fix verified), oca20_dependency_source.sh, oca20_configure_paths.sh. Config backup created; restart succeeded. Temporary initial curl connection failure resolved during retry. Frontend TourInteractive JS error resolved per operator after restart and new browser session; root cause unknown, no core patch or asset deletion. Registry loaded normally; optional markdown2 warning remains.
 
 SQL read-only verification: account_tax_balance 20.0.1.0.0, account_usability 20.0.1.0.0, date_range 20.0.1.0.0, report_xlsx 20.0.1.0.1, report_xlsx_helper 20.0.1.0.0 all installed. Total installed 101 (previously 96). Transaction rolled back. No functional validation or pre-install backup evidence supplied. No more module installs until backup status verified. OCA financial reports, reconcile, closing and MIS gaps remain; distinguish native accounting capabilities from OCA gaps. LV-DATA unchanged.
+
+## Post-OCA recovery point
+Operator created a local database clone as baseline after OCA installation. SQL confirms both databases exist, owned by the Odoo role, UTF8; clone has 101 installed modules; source and clone filestore directories each report 117 MB. Actual database names omitted from public documentation. This verifies existence, module count and approximate filestore size, not content equality or independent restore. Clone is reserved for recovery, not development. Scheduled actions and external integrations on clone must be checked for isolation; not yet verified. Independent ZIP backup stored off VM and restore drill remain pending. LV-DATA unchanged.

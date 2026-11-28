@@ -13,4 +13,4 @@ LV-DOC is public technical delivery: clone on Odoo VM, pull generic scripts, doc
 Workflow: approve business design, audit, commit script, pull on development server, execute, verify output, record checkpoint. No silent design changes or core modifications.
 
 ## Immediate next action
-Run `bash script/audit/database_readonly.sh DATABASE_NAME` from repository root using actual database name. Requires local sudo access to PostgreSQL. Script committed but VM execution not yet verified. OCA compatibility and infrastructure closure pending.
+Odoo and five OCA modules are installed; 101 installed modules verified by SQL. Verify or create database + filestore baseline backup and test restore in an isolated database before additional changes. Then functional smoke tests and Phase 00 closure. See latest checkpoint for OCA gaps and source commits.

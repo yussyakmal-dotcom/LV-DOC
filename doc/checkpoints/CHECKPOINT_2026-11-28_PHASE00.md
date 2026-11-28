@@ -1,5 +1,5 @@
 # Checkpoint — 2026-11-28 — Phase 00
-Status: Odoo operational on local development VM; infrastructure phase remains open.
+Status: Odoo and five OCA addons installed on local development VM; infrastructure verification remains open for backup/restore and functional testing.
 Evidence: operator terminal outputs and browser screenshot supplied in chat; consultant has not directly accessed VM.
 
 ## Verified
@@ -12,14 +12,32 @@ Evidence: operator terminal outputs and browser screenshot supplied in chat; con
 - pgvector 0.6.0 available on server; extension not enabled in postgres maintenance database, application DB extension status not checked.
 - HTTP initially localhost, changed to all interfaces for local VM access; browser screenshot and HTTP 200 logs confirm operation. Cron jobs run. No recent errors in supplied log tail.
 - Actual database exists (name supplied in chat; intentionally omitted from public document). Owner service role, UTF8. UI shows Sales, POS, Invoicing, Purchase, Inventory, Manufacturing. SQL audit subsequently completed: 96 installed modules; all nine targeted modules installed; no pending module transitions.
-- Startup warnings: db_host/db_port/db_password literal False and empty custom addon path skipped. Cleanup proposed; execution and warning-free startup not explicitly verified.
+- Startup warnings: db_host/db_port/db_password literal False and empty custom addon path skipped. Latest restart log no longer shows these configuration warnings; markdown2 optional rendering warning remains.
 - LV-DOC public and LV-DATA private, GitHub access verified. LV-DOC README and script created; initial audit script commit 1474f9a9d0ea4cb99ac08985bdde9871d6dbb25d. LV-DATA not changed; never clone it to server.
 
 ## Immediate next action
-Completed: clone LV-DOC and run script/audit/database_readonly.sh. Next: audit OCA branch availability and native module capabilities. Clone, pull and script execution are now confirmed successful; read-only transaction and rollback verified. Review installed modules, restaurant and localization status. Verify startup cleanup and network isolation. Audit OCA 20.0 branches, manifests, dependencies and availability before installing; no OCA compatibility assumed. Establish backup including filestore and restore test before risky changes. Then close Phase 00 only after evidence and update checkpoint.
+Verify or create a baseline backup including database and filestore, perform a restore test in an isolated database, then smoke-test OCA reporting and native Odoo PDF output. Audit native POS/MRP behavior and accounting capabilities before business design or further addon installation. Verify network isolation. Close Phase 00 only when remaining gates have evidence.
 
 ## Open risks
-Limited VM resources; all-interface HTTP without TLS acceptable only on isolated development network; database manager currently intended for development and must be restricted before production. No production hardening, backup/restore drill, Odoo PDF test, OCA install or business design approval yet. Do not interpret installed apps as validated workflows. No sensitive server address, DB name, credentials or raw logs published.
+Limited VM resources; all-interface HTTP without TLS acceptable only on isolated development network; database manager currently intended for development and must be restricted before production. No production hardening, confirmed backup/restore drill, Odoo PDF test, OCA functional test or business design approval yet. Do not interpret installed apps as validated workflows. No sensitive server address, DB name, credentials or raw logs published.
 
 ## Module audit evidence — subsequent update
 Git clone and pull succeeded; audit returned read_only=on, 96 installed modules, ROLLBACK, no pending transitions. Core: account 20.0.1.6, stock 20.0.1.1, purchase 20.0.1.2, mrp 20.0.2.0, point_of_sale 20.0.1.0.2, pos_restaurant 20.0.1.0, l10n_id 20.0.1.3. Integration modules installed include pos_mrp, pos_stock, mrp_account, stock_account, purchase_mrp, pos_self_order and l10n_id_pos_self_order_qris. Installed status is not functional validation. No OCA functionality verified. Investigate native POS/MRP behavior before custom development.
+
+## OCA installation — verified subsequent update
+Nine OCA repositories cloned at branch 20.0; six configured in addons_path: account-financial-reporting, account-financial-tools, account-invoicing, reporting-engine, server-tools, server-ux. Excluded account-reconcile and account-closing (no manifests), mis-builder (three manifests still 19.0). 20 candidate 20.0 manifests across the six configured repositories. Do not assume full accounting coverage.
+
+Source commits:
+- account-financial-reporting f8f25b2ad59940ac487eb89869109164e40416ff
+- account-financial-tools d696586a726f567f8bbe534df9bb5cd1f45f41ec
+- account-reconcile 641c8c8bf451380ee01f2dbeb8d9653d3f36c154
+- account-closing 556232310401ad9307dff73cf3f601137c3ad760
+- account-invoicing ee77cdd30753b0e495da4c397031027d26a7a927
+- mis-builder 70560de5b61f9dd56cf9dc5b64c041c1c117935a
+- reporting-engine 1c65d5589628e770f760efa1021b2b7bef166b57
+- server-tools 701d46d62cb21798b5a3e37bc7e76e67f374af9b
+- server-ux b80f319ba57d82108864431195cef73c67a1a818
+
+Delivery scripts: script/setup/oca20_source_setup.sh (working-directory fix verified), oca20_dependency_source.sh, oca20_configure_paths.sh. Config backup created; restart succeeded. Temporary initial curl connection failure resolved during retry. Frontend TourInteractive JS error resolved per operator after restart and new browser session; root cause unknown, no core patch or asset deletion. Registry loaded normally; optional markdown2 warning remains.
+
+SQL read-only verification: account_tax_balance 20.0.1.0.0, account_usability 20.0.1.0.0, date_range 20.0.1.0.0, report_xlsx 20.0.1.0.1, report_xlsx_helper 20.0.1.0.0 all installed. Total installed 101 (previously 96). Transaction rolled back. No functional validation or pre-install backup evidence supplied. No more module installs until backup status verified. OCA financial reports, reconcile, closing and MIS gaps remain; distinguish native accounting capabilities from OCA gaps. LV-DATA unchanged.

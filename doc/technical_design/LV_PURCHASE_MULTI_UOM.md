@@ -1,0 +1,9 @@
+# LV Purchase Multi UoM — design discovery
+Technical name lv_purchase_multi_uom; target Odoo 20 Community. Concept reference: public odoofromzero/addons/ya_purchase_multi_uom, manifest 19.0.1.3.0.
+
+## Reference source findings
+Reviewed manifest, models/purchase_uom_rule.py, models/purchase_order_line.py, models/product_product.py and views/purchase_order_views.xml. Old module uses per-product integer factors directly to base UoM, integer positive purchase quantities, nonnegative price conversion, onchange conversion to native PO quantity/UoM/price, validation and same-SKU same-PO normalized price consistency. It protects referenced rule identity/factor; creates base rules for new products; replaces visible PO quantity/unit/price columns. No explicit parent-child conversion in reviewed rule model. Three labels can be represented by direct factors. Existing implementation relies on onchange and constraints; server-side import/API behavior must be tested rather than assumed.
+## Target and open design
+Purchase multiple units per SKU, at least three levels; stock and material consumption in smallest practical base unit. Preserve native stock/accounting flows. Compare native Odoo 20 capabilities first. Determine direct factor vs hierarchical UI, supplier-specific rules/prices, fractional purchase policy, rounding for sub-unit prices (including IDR), historical factor snapshots, returns, partial receipts, bills, import/API, existing products and view compatibility. Do not silently inherit same-SKU price restriction or integer policy without business approval. No addon implementation yet.
+## Acceptance scenarios
+Synthetic example: 5 cartons x 12 bottles x 1000 ml = 60000 ml. Verify PO total, partial receipt, stock transfer, BoM consumption, vendor bill and valuation; no duplicate conversion. Test different supplier pack sizes, rule archive, historic documents, API/import and precision. Use isolated test database after backup verification.

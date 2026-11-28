@@ -16,8 +16,8 @@ for repo in "${repos[@]}"; do
         fi
         echo "EXISTING: no automatic update"
     else
-        if sudo -u odoo20 -H git ls-remote --exit-code --heads "$url" refs/heads/20.0; then
-            if ! sudo -u odoo20 -H git clone --depth 1 --single-branch --branch 20.0 "$url" "$dest"; then
+        if sudo -u odoo20 -H git -C "$root" ls-remote --exit-code --heads "$url" refs/heads/20.0; then
+            if ! sudo -u odoo20 -H git -C "$root" clone --depth 1 --single-branch --branch 20.0 "$url" "$dest"; then
                 echo "CLONE_FAILED"; fail=1; continue
             fi
         else

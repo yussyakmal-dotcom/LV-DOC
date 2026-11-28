@@ -6,7 +6,7 @@
 - BD-008: finished goods transfers proposed, not explicitly approved.
 - BD-009: Sales is core scope for B2B pastry white label.
 - BD-010: supplier-owned consignment sales supported; POS ownership and settlement/accounting to be tested.
-- BD-011–012: single company/multiple warehouses and analytic outlet/channel dimensions proposed; legal entity and reporting design pending.
+- BD-011–012: single legal entity and one accounting approved; multi-warehouse per outlet approved. Analytic outlet/channel reporting remains proposed.
 - BD-013: hybrid replenishment, manual request plus stock-based suggestion; avoid duplicate demand; approval/merging mechanics pending.
 - BD-014–015: purchasing multi-UoM; stock and consumption use smallest practical base unit.
 - BD-016: hybrid inventory consumption proposed, awaiting approval.
@@ -14,4 +14,9 @@
 
 Public document deliberately omits actual outlet identities and sensitive operational examples. No actual master data or prices. No database changes made by recording decisions.
 
-Next gate: inspect actual installed Odoo 20 source for purchase UoM, supplier pricing, receipts, bill conversion and precision before designing addon; verify independent backup and recovery clone isolation before database modifications.
+2026-11-29 update:
+- BD-020–023: one warehouse per outlet, configurable internal locations, intra-warehouse and inter-warehouse transfers approved.
+- Product master: sequential five-digit SKU with stable legacy mapping; normalized names without comma separators or double quotes, preserve decimal and inch meanings; hierarchical category including Hot Kitchen finished goods approved. Per-product classification remains draft.
+- COA paused for Accounting approval. Current focus master data completeness. Native purchase UoM source audit completed; functional testing and addon development deferred. Proposed lv_product_master backend governance not approved for coding.
+
+Next gate: review private product master and missing product lists; verify independent backup and recovery clone isolation before database modifications.

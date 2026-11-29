@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_account_form_posting_guard" model="ir.ui.view">
+        <field name="name">account.account.form.lv.posting.guard</field>
+        <field name="model">account.account</field>
+        <field name="inherit_id" ref="account.view_account_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='parent_id']" position="after">
+                <field name="allow_posting"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_account_list_posting_guard" model="ir.ui.view">
+        <field name="name">account.account.list.lv.posting.guard</field>
+        <field name="model">account.account</field>
+        <field name="inherit_id" ref="account.view_account_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='parent_id']" position="after">
+                <field name="allow_posting" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,6 +1,7 @@
 """Generic guarded category accounting importer; run using Odoo shell.
 Private CSV input must be supplied separately. DRY_RUN is default.
-No account creation, category creation, or changes outside mapped fields.
+No account/category creation. Native stock account variation links are explicitly
+planned and verified; category expense and closing expense remain distinct.
 """
 import csv
 import hashlib
@@ -83,6 +84,16 @@ def run():
         return v.id if rec._fields[field].type == "many2one" else v
 
     all_fields = list(selections.values()) + list(fields.values())
+    stock_field = fields["stock_account_code"]
+    variation_field = fields["variation_account_code"]
+    require(C._fields[variation_field].related == (stock_field, "account_stock_variation_id")
+            or C._fields[variation_field].related == stock_field + ".account_stock_variation_id",
+            "Unexpected native variation relation")
+    link_field = "account_stock_variation_id"
+    require(link_field in A._fields and A._fields[link_field].type == "many2one"
+            and A._fields[link_field].comodel_name == "account.account"
+            and not A._fields[link_field].related, "Unsupported account variation field")
+    links = {}
     plan, seen = [], set()
     for r in rows:
         rec = env.ref(r["category_external_id"], raise_if_not_found=False)
@@ -100,7 +111,12 @@ def run():
             vals[field] = account(r[col])
         before = {f: value(rec, f) for f in all_fields}
         expected = dict(before, **vals)
-        delta = {f: v for f, v in vals.items() if before[f] != v}
+        stock_id, variation_id = vals[stock_field], vals[variation_field]
+        require(stock_id != variation_id, "Self-referencing stock account")
+        require(stock_id not in links or links[stock_id] == variation_id,
+                "Conflicting variation mapping for shared stock account")
+        links[stock_id] = variation_id
+        delta = {f: v for f, v in vals.items() if f != variation_field and before[f] != v}
         plan.append((rec, r["category_external_id"], before, expected, delta))
         print("PLAN:", r["category_external_id"], rec.complete_name, "CHANGE" if delta else "KEEP",
               json.dumps(r, ensure_ascii=False))
@@ -109,9 +125,31 @@ def run():
     def snapshot(records):
         return {r.id: {f: value(r, f) for f in all_fields} for r in records}
     excluded_before = snapshot(excluded)
-    fingerprint = digest([env.cr.dbname, company.id, hashlib.sha256(raw).hexdigest(),
+    account_plan = []
+    for stock_id, target_id in sorted(links.items()):
+        stock = A.browse(stock_id)
+        require(stock.account_type == "asset_current", "Unexpected inventory account type: " + stock.code)
+        require(set(stock.company_ids.ids) == {company.id} if "company_ids" in A._fields
+                else stock.company_id.id == company.id, "Shared inventory account unsupported")
+        old_id = stock[link_field].id
+        affected = excluded.filtered(lambda rec: rec[stock_field].id == stock_id)
+        require(old_id == target_id or not affected,
+                "Excluded categories use stock account " + stock.code)
+        if old_id != target_id:
+            require(not old_id, "Existing different variation link on " + stock.code)
+            require(company.account_stock_valuation_id.id != stock_id,
+                    "Company default inventory account would change")
+            require(not env["account.move.line"].sudo().search_count([("account_id", "=", stock_id)]),
+                    "Inventory account already has journal items: " + stock.code)
+            P = env["product.template"].sudo().with_company(company).with_context(active_test=False)
+            require(not P.search_count([("categ_id", "in", C.search([("id", "not in", sorted(seen))]).filtered(
+                lambda rec: rec[stock_field].id == stock_id).ids)]), "Excluded products affected")
+        account_plan.append((stock_id, old_id, target_id))
+        print("ACCOUNT_PLAN:", stock.code, "before=", old_id, "target=", target_id,
+              "excluded_users=", len(affected))
+    fingerprint = digest(["native-variation-v2", env.cr.dbname, company.id, hashlib.sha256(raw).hexdigest(),
                           [(r.id, x, r.complete_name, b, e) for r, x, b, e, d in plan],
-                          excluded_before, fields])
+                          excluded_before, fields, account_plan])
     print("CSV_SHA256:", hashlib.sha256(raw).hexdigest())
     print("FINGERPRINT:", fingerprint)
     print("TARGETS:", len(plan), "EXCLUDED:", len(excluded))
@@ -126,11 +164,17 @@ def run():
         require(os.environ.get("LV_CATEGORY_CONFIRM") == "APPLY_APPROVED_MAPPING", "Explicit approval missing")
     else:
         require(os.environ.get("LV_CATEGORY_CONFIRM") == "TEST_ROLLBACK_MAPPING", "Test approval missing")
+    for stock_id, old_id, target_id in account_plan:
+        if old_id != target_id:
+            A.browse(stock_id).write({link_field: target_id})
     for rec, xmlid, before, expected, delta in plan:
         if delta:
             rec.write(delta)
     env.flush_all()
     env.invalidate_all()
+    for stock_id, old_id, target_id in account_plan:
+        require(A.browse(stock_id)[link_field].id == target_id, "Account link verification failed")
+        print("ACCOUNT_VERIFY PASS:", A.browse(stock_id).code)
     mismatches = 0
     for rec, xmlid, before, expected, delta in plan:
         actual = {f: value(rec, f) for f in all_fields}

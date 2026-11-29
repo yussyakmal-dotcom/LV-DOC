@@ -1,5 +1,5 @@
 """Inventory feature settings via native res.config.settings, Odoo 20.
-Default AUDIT; APPLY only after all six expected Boolean fields are verified.
+Default AUDIT; APPLY only after all five expected group Boolean fields are verified.
 Run in Odoo shell, with explicit LV_INVENTORY_DB and LV_INVENTORY_MODE.
 """
 import os
@@ -10,7 +10,6 @@ targets = {
     "group_stock_multi_locations": "Storage Locations",
     "group_stock_adv_location": "Multi-Step Routes",
     "group_stock_production_lot": "Lots & Serial Numbers",
-    "group_stock_lot_expiry_date": "Expiration Dates",
     "group_stock_tracking_owner": "Consignment",
 }
 try:
@@ -35,6 +34,8 @@ try:
     values = S.default_get(list(available))
     for name in available:
         print("CURRENT:", name, values.get(name))
+    expiry = env["ir.module.module"].sudo().search([("name", "=", "product_expiry")], limit=1)
+    print("EXPIRATION_MODULE_STATE:", expiry.state if expiry else "not found")
     if missing:
         print("RELATED AVAILABLE FIELDS:")
         for name, f in sorted(S._fields.items()):
@@ -50,8 +51,7 @@ try:
     else:
         if env["res.company"].sudo().search_count([]) != 1:
             raise RuntimeError("Expected single company")
-        # Use native group-setting mechanism only, not execute() which may
-        # install unrelated modules or save unrelated configuration defaults.
+        # Use native group-setting mechanism only; expiry is installed separately.
         if any(not getattr(f, "implied_group", None) for f in available.values()):
             raise RuntimeError("Non-group setting detected; inspect native implementation")
         # Native settings set_values can include unrelated defaults; instead

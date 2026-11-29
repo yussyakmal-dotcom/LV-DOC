@@ -19,7 +19,7 @@ def digest(value):
 
 def run():
     mode = os.environ.get("LV_CATEGORY_MODE", "DRY_RUN")
-    require(mode in ("DRY_RUN", "APPLY"), "Invalid mode")
+    require(mode in ("DRY_RUN", "TEST_WRITE", "APPLY"), "Invalid mode")
     require(env.cr.dbname == os.environ["LV_CATEGORY_DB"], "Wrong database")
     companies = env["res.company"].sudo().search([])
     require(len(companies) == 1 and companies.name == os.environ["LV_CATEGORY_COMPANY"],
@@ -57,6 +57,10 @@ def run():
     for field in selections.values():
         require(field in C._fields and C._fields[field].type == "selection", "Missing field " + field)
     print("FIELDS:", fields)
+    for field in list(fields.values()) + list(selections.values()):
+        f = C._fields[field]
+        print("FIELD_META:", field, "compute=", f.compute, "inverse=", f.inverse,
+              "related=", f.related, "stored=", f.store, "company_dependent=", f.company_dependent)
     require("allow_posting" in A._fields, "Posting guard missing")
     def account(code):
         require(bool(code), "Missing required account code")
@@ -118,16 +122,37 @@ def run():
         return
     require(os.environ.get("LV_CATEGORY_APPROVED_FINGERPRINT") == fingerprint,
             "Approved dry-run fingerprint mismatch")
-    require(os.environ.get("LV_CATEGORY_CONFIRM") == "APPLY_APPROVED_MAPPING", "Explicit approval missing")
+    if mode == "APPLY":
+        require(os.environ.get("LV_CATEGORY_CONFIRM") == "APPLY_APPROVED_MAPPING", "Explicit approval missing")
+    else:
+        require(os.environ.get("LV_CATEGORY_CONFIRM") == "TEST_ROLLBACK_MAPPING", "Test approval missing")
     for rec, xmlid, before, expected, delta in plan:
         if delta:
             rec.write(delta)
     env.flush_all()
     env.invalidate_all()
+    mismatches = 0
     for rec, xmlid, before, expected, delta in plan:
-        require({f: value(rec, f) for f in all_fields} == expected, "Verification failed: " + xmlid)
-        print("VERIFY PASS:", xmlid, rec.complete_name)
-    require(snapshot(excluded) == excluded_before, "Excluded category changed")
+        actual = {f: value(rec, f) for f in all_fields}
+        differences = {f: {"before": before[f], "expected": expected[f], "actual": actual[f]}
+                       for f in all_fields if actual[f] != expected[f]}
+        if differences:
+            mismatches += 1
+            print("VERIFY DIFF:", xmlid, rec.complete_name, json.dumps(differences, ensure_ascii=False))
+        else:
+            print("VERIFY PASS:", xmlid, rec.complete_name)
+    excluded_after = snapshot(excluded)
+    for rid in excluded_before:
+        if excluded_before[rid] != excluded_after.get(rid):
+            print("EXCLUDED DIFF:", rid, excluded_before[rid], excluded_after.get(rid))
+    print("MISMATCHED_CATEGORIES:", mismatches)
+    if mode == "TEST_WRITE":
+        env.cr.rollback()
+        print("TEST_WRITE:", "PASS" if not mismatches and excluded_after == excluded_before else "FAIL")
+        print("TEST_WRITE_ROLLBACK: SUCCESS")
+        return
+    require(not mismatches, "Post-write verification failed")
+    require(excluded_after == excluded_before, "Excluded category changed")
     print("EXCLUDED_UNCHANGED: PASS")
     print("VERIFIED:", len(plan), "/", len(rows))
     env.cr.commit()

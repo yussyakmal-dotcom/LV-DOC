@@ -1,0 +1,101 @@
+"""TEST ONLY: actual WIP completion from temporary stock in an empty development DB.
+Always rollback. No opening stock, costing policy or master-data changes are committed.
+"""
+import os, math, inspect
+from collections import defaultdict
+
+def need(ok, msg):
+    if not ok:
+        raise RuntimeError(msg)
+
+def close(a,b):
+    return math.isclose(a,b,rel_tol=1e-8,abs_tol=1e-8)
+
+try:
+    need(env.cr.dbname=="lv-odoo-db","Wrong database")
+    company=env["res.company"].sudo().search([])
+    need(len(company)==1 and company.name=="LA VISIONE","Wrong company")
+    def model(n):
+        return env[n].sudo().with_company(company)
+    P,B,M,W,Q,L=map(model,("product.product","mrp.bom","mrp.production","stock.warehouse","stock.quant","stock.location"))
+    sku=os.environ["LV_TEST_WIP_SKU"]
+    p=P.search([("default_code","=",sku)])
+    need(len(p)==1 and p.is_storable and p.tracking=="none","Invalid untracked WIP product")
+    b=B.search([("product_tmpl_id","=",p.product_tmpl_id.id),("type","=","normal"),("company_id","=",company.id)])
+    need(len(b)==1 and b.product_id==p and b.uom_id==p.uom_id and b.product_qty>0,"Invalid BoM")
+    need(not b.operation_ids and not b.byproduct_ids,"Test requires simple recipe")
+    expected=defaultdict(float)
+    for line in b.bom_line_ids:
+        c=line.product_id
+        need(c.is_storable and c.tracking=="none" and line.uom_id==c.uom_id and line.product_qty>0,"Invalid component")
+        expected[c.id]+=line.product_qty
+    need(len(expected)==2 and p.id not in expected,"Expected simple two-component WIP")
+    ids=list(expected)+[p.id]
+    need(not Q.search_count([("product_id","in",ids),("location_id.usage","=","internal"),"|",("quantity","!=",0),("reserved_quantity","!=",0)]),"Existing physical stock or reservation; stop")
+    need(not M.search_count([("product_id","in",ids),("state","not in",["done","cancel"])]),"Open MO exists; stop")
+    w=W.search([("code","=",os.environ.get("LV_TEST_WAREHOUSE","DLA")),("company_id","=",company.id)])
+    need(len(w)==1 and w.manufacture_steps=="mrp_one_step","Invalid warehouse")
+    root=w.lot_stock_id
+    pt=w.manu_type_id
+    need(pt.active and pt.default_location_src_id==root and pt.default_location_dest_id==root,"Operation baseline mismatch")
+    locations=[]
+    for name in os.environ["LV_TEST_SOURCE_LOCATIONS"].split("|"):
+        loc=L.search([("name","=",name),("location_id","=",root.id),("usage","=","internal"),("company_id","=",company.id)])
+        need(len(loc)==1 and loc.active,"Invalid source location: "+name)
+        locations.append(loc)
+    need(len(locations)==2 and locations[0]!=locations[1],"Two distinct sublocations required")
+    need("quantity" in model("stock.move.line")._fields and "picked" in model("stock.move")._fields and "qty_producing" in M._fields,"Unsupported consumption fields")
+    print("QUANT API:",inspect.signature(Q._update_available_quantity))
+    print("MO COMPLETE API:",inspect.signature(M.button_mark_done))
+    def internal_quantities():
+        result=defaultdict(float)
+        for q in Q.search([("product_id","in",ids),("location_id.usage","=","internal")]):
+            result[(q.product_id.id,q.location_id.id)]+=q.quantity
+        return result
+    baseline=internal_quantities()
+    source={}
+    for (cid,qty),loc in zip(sorted(expected.items()),locations):
+        c=P.browse(cid)
+        Q._update_available_quantity(c,loc,qty)
+        source[cid]=loc
+        print("TEMP STOCK:",c.default_code,"|",qty,c.uom_id.name,"|",loc.complete_name)
+    env.flush_all()
+    seeded=internal_quantities()
+    for cid,qty in expected.items():
+        need(close(seeded[(cid,source[cid].id)]-baseline[(cid,source[cid].id)],qty),"Seed mismatch")
+    before=set(M.search([]).ids)
+    mo=M.create({"product_id":p.id,"bom_id":b.id,"product_qty":b.product_qty,"uom_id":b.uom_id.id,"picking_type_id":pt.id,"company_id":company.id,"location_src_id":root.id,"location_dest_id":root.id})
+    mo.action_confirm()
+    mo.action_assign()
+    reserved=defaultdict(float)
+    for move in mo.move_raw_ids.filtered(lambda m:m.state!="cancel"):
+        need(move.state=="assigned" and move.uom_id==move.product_id.uom_id,"Raw move not fully reserved")
+        for line in move.move_line_ids:
+            need(line.location_id==source[move.product_id.id],"Reserved from unexpected location")
+            reserved[move.product_id.id]+=line.quantity
+            print("RESERVED:",move.product_id.default_code,"|",line.quantity,"|",line.location_id.complete_name)
+    need(set(reserved)==set(expected) and all(close(reserved[k],v) for k,v in expected.items()),"Reservation quantity mismatch")
+    print("SUBLOCATION RESERVATION: PASS")
+    mo.qty_producing=b.product_qty
+    for move in mo.move_raw_ids.filtered(lambda m:m.state!="cancel"):
+        need(close(sum(move.move_line_ids.mapped("quantity")),move.product_uom_qty),"Consumption differs from demand")
+        move.picked=True
+    result=mo.button_mark_done()
+    env.flush_all()
+    need(mo.state=="done","Completion did not finish; result: "+str(result))
+    actual=internal_quantities()
+    for cid,qty in expected.items():
+        need(close(seeded[(cid,source[cid].id)]-actual[(cid,source[cid].id)],qty),"Consumption mismatch")
+        print("CONSUMED:",P.browse(cid).default_code,"|",qty,"|",source[cid].complete_name)
+    need(close(actual[(p.id,root.id)]-seeded[(p.id,root.id)],b.product_qty),"Output stock mismatch")
+    for key in set(baseline)|set(actual):
+        want=baseline[key]+(b.product_qty if key==(p.id,root.id) else 0)
+        need(close(actual[key],want),"Unexpected internal stock delta: "+str(key))
+    need(all(m.state=="done" for m in mo.move_raw_ids if m.state!="cancel"),"Raw move incomplete")
+    need(set(M.search([]).ids)-before=={mo.id},"Unexpected additional MO")
+    print("PRODUCED:",p.default_code,"|",b.product_qty,b.uom_id.name,"|",root.complete_name)
+    print("STOCK DELTA / NO DOUBLE DEDUCTION: PASS")
+    print("MO COMPLETION: PASS")
+finally:
+    env.cr.rollback()
+    print("TEST: ROLLBACK SUCCESS")

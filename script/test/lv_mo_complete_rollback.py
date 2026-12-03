@@ -8,6 +8,10 @@ def need(ok, msg):
     if not ok:
         raise RuntimeError(msg)
 
+def tracking(product):
+    # Odoo 20 may return False for products without tracking.
+    return product.tracking or "none"
+
 def close(a,b):
     return math.isclose(a,b,rel_tol=1e-8,abs_tol=1e-8)
 
@@ -22,7 +26,7 @@ try:
     p=P.search([("default_code","=",sku)])
     need(len(p)==1 and p.is_storable,"Invalid WIP product")
     print("TRACKING:",p.default_code,p.tracking)
-    need(p.tracking in ("none","lot"),"Unsupported WIP tracking: "+str(p.tracking))
+    need(tracking(p) in ("none","lot"),"Unsupported WIP tracking: "+str(p.tracking))
     b=B.search([("product_tmpl_id","=",p.product_tmpl_id.id),("type","=","normal"),("company_id","=",company.id)])
     need(len(b)==1 and b.product_id==p and b.uom_id==p.uom_id and b.product_qty>0,"Invalid BoM")
     need(not b.operation_ids and not b.byproduct_ids,"Test requires simple recipe")
@@ -30,7 +34,7 @@ try:
     for line in b.bom_line_ids:
         c=line.product_id
         print("TRACKING:",c.default_code,c.tracking)
-        need(c.is_storable and c.tracking in ("none","lot") and line.uom_id==c.uom_id and line.product_qty>0,"Invalid component: "+c.default_code)
+        need(c.is_storable and tracking(c) in ("none","lot") and line.uom_id==c.uom_id and line.product_qty>0,"Invalid component: "+c.default_code)
         expected[c.id]+=line.product_qty
     need(len(expected)==2 and p.id not in expected,"Expected simple two-component WIP")
     ids=list(expected)+[p.id]
@@ -61,7 +65,7 @@ try:
     import uuid
     token=uuid.uuid4().hex[:12]
     def test_lot(product):
-        if product.tracking=="none":
+        if tracking(product)=="none":
             return model("stock.lot").browse()
         lot=model("stock.lot").create({"name":"LV-ROLLBACK-"+token+"-"+product.default_code,"product_id":product.id,"company_id":company.id})
         print("TEMP LOT:",product.default_code,lot.name)
@@ -91,7 +95,7 @@ try:
             print("RESERVED:",move.product_id.default_code,"|",line.quantity,"|",line.location_id.complete_name)
     need(set(reserved)==set(expected) and all(close(reserved[k],v) for k,v in expected.items()),"Reservation quantity mismatch")
     print("SUBLOCATION RESERVATION: PASS")
-    if p.tracking=="lot":
+    if tracking(p)=="lot":
         output_lot=test_lot(p)
         candidates=[n for n in ("lot_producing_ids","lot_producing_id") if n in mo._fields and mo._fields[n].comodel_name=="stock.lot"]
         need(bool(candidates),"No supported MO output lot field")
@@ -119,7 +123,7 @@ try:
         want=baseline[key]+(b.product_qty if key==(p.id,root.id) else 0)
         need(close(actual[key],want),"Unexpected internal stock delta: "+str(key))
     need(all(m.state=="done" for m in mo.move_raw_ids if m.state!="cancel"),"Raw move incomplete")
-    if p.tracking=="lot":
+    if tracking(p)=="lot":
         out=Q.search([("product_id","=",p.id),("location_id","=",root.id),("lot_id","=",output_lot.id)])
         need(close(sum(out.mapped("quantity")),b.product_qty),"Output lot stock mismatch")
         print("OUTPUT LOT: PASS")

@@ -12,7 +12,9 @@ def need(ok, msg):
 try:
     mode = os.environ.get("LV_CORRECTION_MODE", "test")
     need(mode in ("test", "apply"), "Invalid mode")
-    with open(os.environ["LV_CORRECTION_PLAN"], "rb") as f:
+    plan_path = os.environ.get("LV_CORRECTION_PLAN", "/var/tmp/lv_import/LV_PRODUCT_CORRECTION_V04_PLAN.json")
+    need(os.path.isfile(plan_path), "Missing staged plan: " + plan_path + " (upload private JSON to server and stage it first)")
+    with open(plan_path, "rb") as f:
         raw = f.read()
     digest = hashlib.sha256(raw).hexdigest()
     print("MODE:", mode, "| SHA256:", digest)

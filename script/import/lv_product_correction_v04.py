@@ -29,6 +29,21 @@ try:
         return env[name].sudo().with_company(company).with_context(active_test=False)
 
     P, U, C = map(model, ("product.product", "uom.uom", "product.category"))
+    def norm_path(name):
+        return " / ".join(" ".join(part.split()).casefold() for part in name.split("/"))
+
+    # Resolve full hierarchy in memory, not via a complete_name domain.
+    # Never use a fuzzy match or create/rename a category.
+    categories = C.search([])
+    def resolve_category(path):
+        matches = categories.filtered(lambda c: norm_path(c.complete_name) == norm_path(path))
+        if len(matches) != 1:
+            print("CATEGORY REQUEST:", repr(path), "| MATCHES:", len(matches))
+            for c in categories.sorted("id"):
+                print("CATEGORY AVAILABLE:", c.id, "|", repr(c.complete_name))
+            raise RuntimeError("Missing or ambiguous target category: " + path)
+        return matches
+
     rows = plan["products"]
     need(rows and len({r["sku"] for r in rows}) == len(rows), "Duplicate or empty scope")
     changes = []
@@ -40,7 +55,7 @@ try:
         need(t.active and p.name == r["name"] and (not p.company_id or p.company_id == company), "Identity mismatch: " + sku)
         need(P.search_count([("product_tmpl_id", "=", t.id)]) == 1, "Multiple variants: " + sku)
         need(p.uom_id.name == r["old_uom"], "UoM baseline mismatch: " + sku)
-        need(t.categ_id.complete_name == r["old_category"], "Category baseline mismatch: " + sku)
+        need(norm_path(t.categ_id.complete_name) == norm_path(r["old_category"]), "Category baseline mismatch: " + sku)
         need(not t.uom_ids and p.qty_available == 0, "Existing alternative UoM or stock: " + sku)
         need(p.standard_price == 0 and t.list_price == 1, "Price review: " + sku)
         checks = [
@@ -67,8 +82,8 @@ try:
         need(len(u) == 1, "Invalid target UoM: " + sku)
         vals = {"uom_id": u.id}
         if r.get("new_category"):
-            c = C.search([("complete_name", "=", r["new_category"])])
-            need(len(c) == 1, "Invalid target category: " + sku)
+            c = resolve_category(r["new_category"])
+            print("CATEGORY RESOLVED:", sku, "|", c.id, "|", repr(c.complete_name))
             vals["categ_id"] = c.id
         keep = {k: t[k] for k in ("sale_ok", "purchase_ok", "is_storable", "available_in_pos", "taxes_id", "supplier_taxes_id", "list_price") if k in t._fields}
         changes.append((r, p, t, vals, keep))
@@ -106,7 +121,9 @@ try:
     for r, p, t, vals, keep in changes:
         need(p.uom_id.id == vals["uom_id"], "UoM verification: " + r["sku"])
         expected_cat = r.get("new_category") or r["old_category"]
-        need(t.categ_id.complete_name == expected_cat, "Category verification: " + r["sku"])
+        need(norm_path(t.categ_id.complete_name) == norm_path(expected_cat), "Category verification: " + r["sku"])
+        if "categ_id" in vals:
+            need(t.categ_id.id == vals["categ_id"], "Category ID verification: " + r["sku"])
         expected_alt = {a["name"] for a in r.get("alternatives", [])}
         need(set(t.uom_ids.mapped("name")) == expected_alt, "Alternative verification: " + r["sku"])
         for a in r.get("alternatives", []):

@@ -32,17 +32,28 @@ try:
     def norm_path(name):
         return " / ".join(" ".join(part.split()).casefold() for part in name.split("/"))
 
-    # Resolve full hierarchy in memory, not via a complete_name domain.
-    # Never use a fuzzy match or create/rename a category.
-    categories = C.search([])
+    # Compatibility for already staged V04 plans. These are category
+    # master external identifiers, not database integer IDs.
+    category_xmlids = {
+        "all / produk jadi / minuman / coffee": "lv_inventory.category_26",
+        "all / produk jadi / minuman / non coffee": "lv_inventory.category_27",
+    }
+
     def resolve_category(path):
-        matches = categories.filtered(lambda c: norm_path(c.complete_name) == norm_path(path))
-        if len(matches) != 1:
-            print("CATEGORY REQUEST:", repr(path), "| MATCHES:", len(matches))
-            for c in categories.sorted("id"):
-                print("CATEGORY AVAILABLE:", c.id, "|", repr(c.complete_name))
-            raise RuntimeError("Missing or ambiguous target category: " + path)
-        return matches
+        xmlid = category_xmlids.get(norm_path(path))
+        need(xmlid, "No approved category external ID: " + path)
+        c = env.ref(xmlid, raise_if_not_found=False)
+        need(c and c.exists() and c._name == "product.category", "Invalid category external ID: " + xmlid)
+        c = C.browse(c.id)
+        need(norm_path(c.complete_name) == norm_path(path), "External ID hierarchy mismatch: " + xmlid + " | " + c.complete_name)
+        print("CATEGORY XMLID:", xmlid, "|", c.id, "|", c.complete_name)
+        for field in ("property_cost_method", "property_valuation", "property_stock_valuation_account_id", "property_account_income_categ_id", "property_account_expense_categ_id", "property_stock_variation_account_id"):
+            if field in c._fields:
+                value = c[field]
+                if c._fields[field].type == "many2one":
+                    value = (value.code if value and "code" in value._fields else value.display_name) if value else "-"
+                print("CATEGORY ACCOUNTING:", xmlid, "|", field, "|", value)
+        return c
 
     rows = plan["products"]
     need(rows and len({r["sku"] for r in rows}) == len(rows), "Duplicate or empty scope")

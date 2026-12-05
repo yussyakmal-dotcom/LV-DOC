@@ -26,7 +26,11 @@ class PurchaseUomConversion(models.Model):
         domain="[('product_id', '=', product_id), ('company_id', '=', company_id), ('active', '=', True)]")
     conversion_factor = fields.Float("Contains", required=True, digits=0, default=1)
     absolute_factor = fields.Float("Total Base Units", required=True, readonly=True, digits=0)
-    uom_id = fields.Many2one("uom.uom", string="Native UoM", readonly=True, required=True, ondelete="restrict")
+    uom_id = fields.Many2one("uom.uom", string="Native UoM", readonly=True, ondelete="restrict")
+    _native_unit_required = models.Constraint(
+        "CHECK(uom_id IS NOT NULL)",
+        "A saved purchase conversion must have a native unit.",
+    )
     active = fields.Boolean(default=True)
 
     @api.onchange("product_id", "company_id", "reference_conversion_id", "conversion_factor")

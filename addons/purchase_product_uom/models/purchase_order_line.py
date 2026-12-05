@@ -1,6 +1,6 @@
 # Part of Purchase Product UoM. LGPL-3.
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import ValidationError, UserError
 
 
 class ProductProduct(models.Model):
@@ -18,7 +18,7 @@ class PurchaseOrderLine(models.Model):
         if not self.product_id:
             return self.env["uom.uom"]
         company = self.company_id or self.env.company
-        return self.env["purchase.uom.conversion"].search([
+        return self.env["purchase.uom.conversion"].sudo().search([
             ("product_id", "=", self.product_id.id),
             ("company_id", "=", company.id),
             ("base_uom_id", "=", self.product_id.uom_id.id),
@@ -71,3 +71,30 @@ class PurchaseOrderLine(models.Model):
                     and line.uom_id not in line._purchase_managed_units()):
                 line.uom_id = line.product_id.uom_id
                 line.product_qty = 1.0
+
+
+class PurchaseOrder(models.Model):
+    _inherit = "purchase.order"
+
+    def button_confirm(self):
+        self.filtered(lambda order: order.state in ("draft", "sent")).order_line._purchase_check_managed_unit()
+        return super().button_confirm()
+
+    def write(self, vals):
+        result = super().write(vals)
+        if "company_id" in vals:
+            self.order_line._purchase_check_managed_unit()
+        return result
+
+
+class ProductTemplate(models.Model):
+    _inherit = "product.template"
+
+    def write(self, vals):
+        if "uom_id" in vals:
+            changed = self.filtered(lambda p: p.uom_id.id != vals["uom_id"])
+            if changed and self.env["purchase.uom.conversion"].sudo().with_context(active_test=False).search_count([
+                ("product_id.product_tmpl_id", "in", changed.ids)
+            ], limit=1):
+                raise UserError(_("Cannot change the base unit of a product with purchase conversion history."))
+        return super().write(vals)

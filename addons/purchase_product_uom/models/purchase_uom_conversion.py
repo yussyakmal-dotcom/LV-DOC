@@ -1,5 +1,7 @@
 # Part of Purchase Product UoM. LGPL-3.
 import math
+import hashlib
+import json
 
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError, UserError
@@ -24,22 +26,23 @@ class PurchaseUomConversion(models.Model):
         domain="[('product_id', '=', product_id), ('company_id', '=', company_id), ('active', '=', True)]")
     conversion_factor = fields.Float("Contains", required=True, digits=0, default=1)
     absolute_factor = fields.Float("Total Base Units", required=True, readonly=True, digits=0)
-    uom_id = fields.Many2one("uom.uom", string="Native UoM", readonly=True, ondelete="restrict")
+    uom_id = fields.Many2one("uom.uom", string="Native UoM", readonly=True, required=True, ondelete="restrict")
     active = fields.Boolean(default=True)
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.check_access('create')
         prepared = []
         for incoming in vals_list:
             vals = dict(incoming)
-            product = self.env["product.product"].browse(vals.get("product_id")).exists()
+            product = self.env["product.product"].browse(vals.get("product_id") or []).exists()
             company = self.env["res.company"].browse(vals.get("company_id") or self.env.company.id).exists()
             if not product or not company or company not in self.env.companies:
                 raise ValidationError(_("Select a product and an allowed company."))
             if product.company_id and product.company_id != company:
                 raise ValidationError(_("Product belongs to a different company."))
-            parent = self.browse(vals.get("reference_conversion_id")).exists()
-            factor = vals.get("conversion_factor", 1.0)
+            parent = self.browse(vals.get("reference_conversion_id") or []).exists()
+            factor = float(vals.get("conversion_factor", 1.0))
             if not math.isfinite(factor) or factor <= 0:
                 raise ValidationError(_("Contains must be finite and greater than zero."))
             base = product.uom_id
@@ -55,9 +58,30 @@ class PurchaseUomConversion(models.Model):
             if not name:
                 raise ValidationError(_("Purchase unit name is required."))
             vals.update(name=name, company_id=company.id, base_uom_id=base.id,
-                        absolute_factor=absolute, uom_id=False)
+                        absolute_factor=absolute,
+                        uom_id=self._get_native_purchase_uom(name, base, absolute).id)
             prepared.append(vals)
         return super().create(prepared)
+
+    @api.model
+    def _get_native_purchase_uom(self, name, base, absolute):
+        # Reuse only addon-owned records; never appropriate an existing
+        # native Sales/Inventory/Manufacturing packaging record.
+        key = hashlib.sha256(json.dumps(
+            [name, base.id, absolute], ensure_ascii=False,
+            separators=(",", ":")).encode("utf-8")).hexdigest()
+        units = self.env["uom.uom"].with_context(active_test=False)
+        unit = units.search([("purchase_conversion_key", "=", key)], limit=1)
+        if unit:
+            if not unit.active or unit.relative_uom_id != base or unit.relative_factor != absolute:
+                raise ValidationError(_("Managed native UoM is inconsistent."))
+            return unit
+        return units.create({
+            "name": "%s (%s %s)" % (name, format(absolute, ".15g"), base.name),
+            "relative_uom_id": base.id,
+            "relative_factor": absolute,
+            "purchase_conversion_key": key,
+        })
 
     def write(self, vals):
         protected = {"name", "product_id", "company_id", "base_uom_id",

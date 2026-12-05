@@ -29,6 +29,11 @@ class PurchaseUomConversion(models.Model):
     uom_id = fields.Many2one("uom.uom", string="Native UoM", readonly=True, required=True, ondelete="restrict")
     active = fields.Boolean(default=True)
 
+    _unique_product_unit = models.Constraint(
+        "UNIQUE(product_id, company_id, uom_id)",
+        "This purchase unit already exists for the product and company. Reactivate the existing conversion if needed.",
+    )
+
     @api.model_create_multi
     def create(self, vals_list):
         self.check_access('create')
@@ -41,7 +46,12 @@ class PurchaseUomConversion(models.Model):
                 raise ValidationError(_("Select a product and an allowed company."))
             if product.company_id and product.company_id != company:
                 raise ValidationError(_("Product belongs to a different company."))
+            product.check_access("read")
             parent = self.browse(vals.get("reference_conversion_id") or []).exists()
+            if parent:
+                parent.check_access("read")
+            elif vals.get("reference_conversion_id"):
+                raise ValidationError(_("Reference conversion does not exist."))
             factor = float(vals.get("conversion_factor", 1.0))
             if not math.isfinite(factor) or factor <= 0:
                 raise ValidationError(_("Contains must be finite and greater than zero."))
@@ -70,7 +80,7 @@ class PurchaseUomConversion(models.Model):
         key = hashlib.sha256(json.dumps(
             [name, base.id, absolute], ensure_ascii=False,
             separators=(",", ":")).encode("utf-8")).hexdigest()
-        units = self.env["uom.uom"].with_context(active_test=False)
+        units = self.env["uom.uom"].sudo().with_context(active_test=False)
         unit = units.search([("purchase_conversion_key", "=", key)], limit=1)
         if unit:
             if not unit.active or unit.relative_uom_id != base or unit.relative_factor != absolute:
@@ -84,6 +94,7 @@ class PurchaseUomConversion(models.Model):
         })
 
     def write(self, vals):
+        self.check_access("write")
         protected = {"name", "product_id", "company_id", "base_uom_id",
                      "reference_conversion_id", "conversion_factor", "absolute_factor", "uom_id"}
         if protected.intersection(vals):

@@ -12,7 +12,7 @@ class ProductSupplierinfo(models.Model):
             return True
         if not product or not company or not self.uom_id.active:
             return False
-        return bool(self.env["purchase.uom.conversion"].search_count([
+        return bool(self.env["purchase.uom.conversion"].sudo().search_count([
             ("product_id", "=", product.id),
             ("company_id", "=", company.id),
             ("base_uom_id", "=", product.uom_id.id),

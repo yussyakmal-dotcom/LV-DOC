@@ -29,6 +29,22 @@ class PurchaseUomConversion(models.Model):
     uom_id = fields.Many2one("uom.uom", string="Native UoM", readonly=True, required=True, ondelete="restrict")
     active = fields.Boolean(default=True)
 
+    @api.onchange("product_id", "company_id", "reference_conversion_id", "conversion_factor")
+    def _onchange_conversion_preview(self):
+        for rec in self:
+            if rec._origin.id:
+                continue
+            rec.base_uom_id = rec.product_id.uom_id
+            parent = rec.reference_conversion_id
+            if parent and (parent.product_id != rec.product_id or
+                           parent.company_id != rec.company_id or
+                           parent.base_uom_id != rec.base_uom_id):
+                rec.reference_conversion_id = False
+                parent = rec.reference_conversion_id
+            factor = rec.conversion_factor
+            total = factor * (parent.absolute_factor if parent else 1.0)
+            rec.absolute_factor = total if rec.base_uom_id and math.isfinite(total) and total > 0 else 0.0
+
     _unique_product_unit = models.Constraint(
         "UNIQUE(product_id, company_id, uom_id)",
         "This purchase unit already exists for the product and company. Reactivate the existing conversion if needed.",

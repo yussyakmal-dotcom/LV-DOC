@@ -1,0 +1,4 @@
+id,name,model_id,group_id/id,operation,domain
+access_purchase_conversion_user,Purchase conversion user,purchase.uom.conversion,purchase.group_purchase_user,r,
+access_purchase_conversion_manager,Purchase conversion manager,purchase.uom.conversion,purchase.group_purchase_manager,cru,
+purchase_conversion_company_rule,Purchase conversion multi-company,purchase.uom.conversion,,crud,"[('company_id', 'in', company_ids)]"

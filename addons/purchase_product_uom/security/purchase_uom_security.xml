@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_purchase_conversion_company" model="ir.rule">
+        <field name="name">Purchase conversions: allowed companies</field>
+        <field name="model_id" ref="model_purchase_uom_conversion"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

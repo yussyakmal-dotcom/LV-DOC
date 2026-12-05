@@ -62,13 +62,12 @@ class PurchaseOrderLine(models.Model):
         changed._purchase_check_managed_unit()
         return result
 
-    @api.onchange("product_id")
-    def _purchase_onchange_managed_unit(self):
-        # Native supplier suggestion can preselect an archived or foreign unit.
+    def _suggest_quantity(self):
+        # Native suggestion reads seller_ids directly, so it needs the
+        # same managed-unit eligibility check as the seller selector.
+        super()._suggest_quantity()
         for line in self:
             if (line.product_id and line.uom_id.purchase_conversion_key
                     and line.uom_id not in line._purchase_managed_units()):
                 line.uom_id = line.product_id.uom_id
                 line.product_qty = 1.0
-                line.price_unit = line.technical_price_unit = 0.0
-                line._compute_price_unit_and_date_planned_and_name()

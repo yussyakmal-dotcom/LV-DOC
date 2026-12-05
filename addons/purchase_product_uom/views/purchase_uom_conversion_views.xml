@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_purchase_uom_conversion_list" model="ir.ui.view">
+        <field name="name">purchase.uom.conversion.list</field>
+        <field name="model">purchase.uom.conversion</field>
+        <field name="arch" type="xml">
+            <list string="Purchase UoM Conversions" delete="0" duplicate="0" decoration-muted="not active">
+                <field name="default_code" optional="show"/>
+                <field name="product_id"/>
+                <field name="name"/>
+                <field name="conversion_factor"/>
+                <field name="reference_conversion_id"/>
+                <field name="absolute_factor"/>
+                <field name="base_uom_id"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="active" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_purchase_uom_conversion_form" model="ir.ui.view">
+        <field name="name">purchase.uom.conversion.form</field>
+        <field name="model">purchase.uom.conversion</field>
+        <field name="arch" type="xml">
+            <form string="Purchase UoM Conversion" delete="0" duplicate="0">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <group>
+                        <group string="Product">
+                            <field name="product_id" readonly="id" options="{'no_create': True}"/>
+                            <field name="default_code" readonly="1"/>
+                            <field name="company_id" readonly="id" options="{'no_create': True}"/>
+                            <field name="base_uom_id" readonly="1"/>
+                        </group>
+                        <group string="Conversion">
+                            <field name="name" readonly="id"/>
+                            <field name="reference_conversion_id" readonly="id" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="conversion_factor" readonly="id"/>
+                            <field name="absolute_factor" readonly="1"/>
+                            <field name="uom_id" readonly="1"/>
+                            <field name="active" invisible="1"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">Leave Reference Conversion empty to convert directly to the product base unit. Save each lower level before creating a higher level. Create a new conversion instead of editing a saved definition.</div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_purchase_uom_conversion_search" model="ir.ui.view">
+        <field name="name">purchase.uom.conversion.search</field>
+        <field name="model">purchase.uom.conversion</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_id"/>
+                <field name="default_code"/>
+                <field name="name"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="group_product" string="Product" context="{'group_by': 'product_id'}"/>
+                    <filter name="group_unit" string="Purchase Unit" context="{'group_by': 'name'}"/>
+                    <filter name="group_company" string="Company" context="{'group_by': 'company_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="action_purchase_uom_conversion" model="ir.actions.act_window">
+        <field name="name">Purchase UoM Conversions</field>
+        <field name="res_model">purchase.uom.conversion</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_purchase_uom_conversion_search"/>
+    </record>
+    <menuitem id="menu_purchase_uom_conversion" name="Purchase UoM Conversions"
+        parent="purchase.menu_purchase_config" action="action_purchase_uom_conversion"
+        groups="purchase.group_purchase_manager" sequence="90"/>
+</odoo>

@@ -1,1 +1,1 @@
-# Development scaffold. Models will be registered after implementation.
+from . import models

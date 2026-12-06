@@ -1,6 +1,6 @@
 {
     'name': 'Purchase Product UoM',
-    'version': '20.0.2.0.0',
+    'version': '20.0.2.0.1',
     'category': 'Purchases',
     'license': 'LGPL-3',
     'depends': ['purchase_stock'],

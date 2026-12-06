@@ -1,5 +1,5 @@
 # Part of Purchase Product UoM. LGPL-3.
-from odoo import _, api, fields, models
+from odoo import _, api, Command, fields, models
 from odoo.exceptions import ValidationError
 
 from ..integer_quantity import mixed_receipt
@@ -10,6 +10,12 @@ class StockMove(models.Model):
 
     mixed_receipt_available = fields.Boolean(compute="_compute_mixed_receipt_available")
     mixed_receipt_confirmed = fields.Boolean(readonly=True, copy=False)
+    mixed_receipt_qty = fields.Float(digits=0, readonly=True, copy=False)
+
+    def write(self, vals):
+        if {'mixed_receipt_confirmed', 'mixed_receipt_qty'}.intersection(vals):
+            raise ValidationError(_('Receipt snapshot can only be set by the wizard.'))
+        return super().write(vals)
 
     def _mixed_receipt_eligible(self):
         self.ensure_one()
@@ -61,7 +67,7 @@ class StockMove(models.Model):
             "move_id": self.id,
             "original_quantity": self.quantity,
             "original_demand": self.product_uom_qty,
-            "line_ids": [fields.Command.create({"uom_id": u, "factor": f})
+            "line_ids": [Command.create({"uom_id": u, "factor": f})
                          for u, f in self._mixed_receipt_units().items()],
         })
         return {"type": "ir.actions.act_window", "name": _("Mixed UoM Receipt"),
@@ -111,7 +117,7 @@ class MixedReceipt(models.TransientModel):
             move.picked = bool(qty)
             if move.quantity != qty:
                 raise ValidationError(_("Native receipt changed the actual quantity."))
-            move.mixed_receipt_confirmed = True
+            super(StockMove, move).write({'mixed_receipt_confirmed': True, 'mixed_receipt_qty': qty})
         return {"type": "ir.actions.act_window_close"}
 
 
@@ -123,3 +129,17 @@ class MixedReceiptLine(models.TransientModel):
     uom_id = fields.Many2one("uom.uom", required=True, readonly=True)
     factor = fields.Float(digits=0, readonly=True)
     quantity_text = fields.Char(string="Quantity")
+
+
+class StockPicking(models.Model):
+    _inherit = "stock.picking"
+
+    def button_validate(self):
+        for picking in self.filtered(lambda p: p.state not in ("done", "cancel")):
+            moves = picking.move_ids.filtered(lambda m: m._mixed_receipt_eligible())
+            if moves.filtered(lambda m: not m.mixed_receipt_confirmed or m.quantity != m.mixed_receipt_qty
+                              or bool(m.quantity) != m.picked):
+                raise ValidationError(_("Confirm actual quantities with Mixed UoM for each eligible receipt line, including zero received."))
+            if moves and not any(m.picked and m.quantity for m in picking.move_ids):
+                raise ValidationError(_("No goods confirmed received. Do not validate an empty receipt."))
+        return super().button_validate()

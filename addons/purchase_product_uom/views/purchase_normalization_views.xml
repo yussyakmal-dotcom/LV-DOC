@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="purchase_order_form_commercial_units" model="ir.ui.view">
+        <field name="name">purchase.order.form.commercial.units</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='order_line']/list/field[@name='product_qty']" position="before">
+                <field name="commercial_normalized" column_invisible="True"/>
+                <field name="commercial_qty" string="Ordered Packs" optional="show" readonly="1" invisible="not commercial_normalized"/>
+                <field name="commercial_uom_id" string="Purchase Unit" optional="show" readonly="1" invisible="not commercial_normalized"/>
+                <field name="commercial_price_unit" string="Pack Price" optional="hide" readonly="1" invisible="not commercial_normalized"/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='product_qty']" position="before">
+                <field name="commercial_normalized" invisible="1"/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='qty_received_method']" position="before">
+                <field name="commercial_qty" string="Ordered Packs" invisible="not commercial_normalized"/>
+                <field name="commercial_uom_id" string="Purchase Unit" invisible="not commercial_normalized"/>
+                <field name="commercial_factor" string="Base Units per Pack" invisible="not commercial_normalized"/>
+                <field name="commercial_price_unit" string="Pack Price" invisible="not commercial_normalized"/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list//field[@name='product_qty']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list//field[@name='uom_id']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list//field[@name='price_unit']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list//field[@name='discount']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list//field[@name='tax_ids']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='product_qty']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='uom_id']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='discount']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='tax_ids']" position="attributes">
+                <attribute name="readonly" add="commercial_normalized" separator=" or "/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

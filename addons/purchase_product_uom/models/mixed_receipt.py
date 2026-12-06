@@ -12,6 +12,12 @@ class StockMove(models.Model):
     mixed_receipt_confirmed = fields.Boolean(readonly=True, copy=False)
     mixed_receipt_qty = fields.Float(digits=0, readonly=True, copy=False)
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        if any({"mixed_receipt_confirmed", "mixed_receipt_qty"}.intersection(vals) for vals in vals_list):
+            raise ValidationError(_("Receipt snapshot can only be set by the wizard."))
+        return super().create(vals_list)
+
     def write(self, vals):
         if {'mixed_receipt_confirmed', 'mixed_receipt_qty'}.intersection(vals):
             raise ValidationError(_('Receipt snapshot can only be set by the wizard.'))
@@ -20,7 +26,9 @@ class StockMove(models.Model):
     def _mixed_receipt_eligible(self):
         self.ensure_one()
         return bool(
-            self.purchase_line_id.commercial_normalized
+            self.purchase_line_id
+            and self.purchase_line_id.uom_id == self.product_id.uom_id
+            and (self.purchase_line_id.commercial_normalized or len(self._mixed_receipt_units()) > 1)
             and self.picking_id.picking_type_code == "incoming"
             and self.location_id.usage == "supplier"
             and self.location_dest_id.usage == "internal"
@@ -34,7 +42,8 @@ class StockMove(models.Model):
                 or l.location_id != self.location_id or l.location_dest_id != self.location_dest_id)
         )
 
-    @api.depends("purchase_line_id.commercial_normalized", "state", "picking_id.picking_type_code",
+    @api.depends("purchase_line_id.commercial_normalized", "purchase_line_id.uom_id",
+                 "product_id.purchase_conversion_ids.active", "product_id.purchase_conversion_ids.uom_id", "state", "picking_id.picking_type_code",
                  "location_id", "location_dest_id", "product_id.tracking", "uom_id",
                  "product_id.uom_id", "origin_returned_move_id", "picking_id.owner_id",
                  "move_line_ids.lot_id", "move_line_ids.lot_name", "move_line_ids.owner_id",
@@ -140,6 +149,8 @@ class StockPicking(models.Model):
             if moves.filtered(lambda m: not m.mixed_receipt_confirmed or m.quantity != m.mixed_receipt_qty
                               or bool(m.quantity) != m.picked):
                 raise ValidationError(_("Confirm actual quantities with Mixed UoM for each eligible receipt line, including zero received."))
+            if moves and (picking.move_ids - moves).filtered(lambda m: m.state not in ("done", "cancel") and m.quantity and not m.picked):
+                raise ValidationError(_("Confirm other receipt lines using the native Picked field before validation."))
             if moves and not any(m.picked and m.quantity for m in picking.move_ids):
                 raise ValidationError(_("No goods confirmed received. Do not validate an empty receipt."))
         return super().button_validate()

@@ -169,9 +169,14 @@ class ReceiptInput(models.Model):
     allowed_uom_ids = fields.Many2many("uom.uom", compute="_compute_allowed_units")
     uom_id = fields.Many2one("uom.uom", required=True, ondelete="restrict")
     quantity_text = fields.Char(string="Quantity")
-    base_qty = fields.Float(compute="_compute_base_qty", digits="Product Unit")
+    base_qty = fields.Float(compute="_compute_base_qty", digits="Product Unit", store=True)
     base_uom_id = fields.Many2one(related="move_id.product_id.uom_id")
-    demand_qty = fields.Float(related="move_id.product_uom_qty", digits="Product Unit")
+    demand_qty = fields.Float(compute="_compute_demand_qty", digits="Product Unit")
+
+    @api.depends("move_id.product_uom_qty", "move_id.state")
+    def _compute_demand_qty(self):
+        for row in self:
+            row.demand_qty = row.move_id.product_uom_qty
 
     @api.depends("move_id", "move_id.product_id.purchase_conversion_ids.active",
                  "move_id.product_id.purchase_conversion_ids.uom_id")
@@ -202,7 +207,7 @@ class ReceiptInput(models.Model):
         except (ValueError, OverflowError) as exc:
             raise ValidationError(_("Invalid receipt quantity: %s", str(exc))) from exc
 
-    @api.depends("quantity_text", "uom_id", "move_id", "allowed_uom_ids")
+    @api.depends("quantity_text", "uom_id", "move_id")
     def _compute_base_qty(self):
         for row in self:
             try:
@@ -272,8 +277,9 @@ class StockPicking(models.Model):
                 continue
             # Serialize seeding; only metadata created by trusted native lifecycle hooks.
             picking.env.cr.execute("SELECT id FROM stock_picking WHERE id = %s FOR UPDATE", [picking.id])
-            picking.invalidate_recordset(["receipt_input_ids"])
-            existing = picking.receipt_input_ids.move_id
+            metadata = picking.sudo()
+            metadata.invalidate_recordset(["receipt_input_ids"])
+            existing = metadata.receipt_input_ids.move_id
             vals = []
             for move in moves - existing:
                 commercial = move.purchase_line_id.commercial_uom_id
@@ -297,7 +303,7 @@ class StockPicking(models.Model):
                                            from_manual_backorder=from_manual_backorder)
         # Native may move a wholly unreceived stock move to the new picking.
         # Remove only stale input metadata from the old picking; never move quantities.
-        stale = self.receipt_input_ids.filtered(lambda row: row.move_id.picking_id != row.picking_id)
+        stale = self.sudo().receipt_input_ids.filtered(lambda row: row.move_id.picking_id != row.picking_id)
         if stale:
             super(ReceiptInput, stale.sudo()).unlink()
         result._ensure_receipt_inputs()

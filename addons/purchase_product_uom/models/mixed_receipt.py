@@ -33,7 +33,7 @@ class StockMove(models.Model):
             and self.location_id.usage == "supplier"
             and self.location_dest_id.usage == "internal"
             and self.state in ("confirmed", "assigned", "partially_available", "waiting")
-            and self.product_id.tracking == "none"
+            and self.product_id.tracking in (False, "none")
             and self.uom_id == self.product_id.uom_id
             and not self.origin_returned_move_id
             and not self.picking_id.owner_id

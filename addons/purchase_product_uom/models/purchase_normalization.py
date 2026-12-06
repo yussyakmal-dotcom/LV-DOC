@@ -1,5 +1,5 @@
 # Part of Purchase Product UoM. LGPL-3.
-# Integration candidate: deliberately not imported until activation tests are ready.
+# Integer PO normalization; integration test required before production use.
 from fractions import Fraction
 import math
 
@@ -62,6 +62,11 @@ class PurchaseOrderLine(models.Model):
                 raise ValidationError(_("Managed packaging lines must be normalized before confirmation."))
             return result
 
+    @api.ondelete(at_uninstall=False)
+    def _unlink_normalized_purchase_line(self):
+        if self.filtered("commercial_normalized"):
+            raise ValidationError(_("Normalized commercial history cannot be deleted."))
+
     def _purchase_normalize_candidate(self):
         """Normalize an unconfirmed managed purchase line; no confirmation or stock writes."""
         self.check_access("write")
@@ -92,6 +97,8 @@ class PurchaseOrderLine(models.Model):
                         raise ValueError("Exact quantity or unit price cannot be stored as native float")
                 except (ValueError, OverflowError) as exc:
                     raise ValidationError(_("Cannot normalize without changing quantity or price: %s", str(exc))) from exc
+                if line.move_ids:
+                    raise ValidationError(_("Existing stock moves prevent normalization."))
                 currency = line.currency_id or line.company_id.currency_id
                 before = (line.price_subtotal, line.price_tax, line.price_total, line.non_deductible_tax)
                 discount = line.discount

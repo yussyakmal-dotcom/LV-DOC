@@ -38,7 +38,7 @@ def mixed_receipt(entries):
     """Entries are (physical quantity, factor to base); blank quantity is zero."""
     total = Fraction(0)
     for quantity, factor in entries:
-        quantity = whole_quantity(0 if quantity is None or quantity == "" else quantity)
+        quantity = whole_quantity(0 if quantity is None or quantity is False or quantity == "" else quantity)
         factor = _number(factor)
         if factor <= 0:
             raise ValueError("Conversion factor must be positive")

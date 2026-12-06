@@ -4,3 +4,5 @@ access_purchase_conversion_manager,Purchase conversion manager,purchase.uom.conv
 purchase_conversion_company_rule,Purchase conversion multi-company,purchase.uom.conversion,,crud,"[('company_id', 'in', company_ids)]"
 access_purchase_mixed_receipt,Purchase mixed receipt,purchase.mixed.receipt,stock.group_stock_user,cru,
 access_purchase_mixed_receipt_line,Purchase mixed receipt line,purchase.mixed.receipt.line,stock.group_stock_user,cru,
+access_purchase_receipt_input,Receipt input,purchase.receipt.input,stock.group_stock_user,crud,
+purchase_receipt_input_company,Receipt input multi-company,purchase.receipt.input,,crud,"[('company_id', 'in', company_ids)]"

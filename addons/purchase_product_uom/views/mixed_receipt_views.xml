@@ -4,22 +4,29 @@
         <field name="name">purchase.mixed.receipt.form</field>
         <field name="model">purchase.mixed.receipt</field>
         <field name="arch" type="xml">
-            <form string="Mixed UoM Receipt">
+            <form string="Quantity Calculator">
                 <group>
-                    <field name="move_id" readonly="1"/>
-                    <field name="original_demand" string="Demand (Base Units)"/>
+                    <field name="product_id"/>
+                    <field name="original_demand" string="Demand"/>
+                    <field name="base_uom_id" string="Base Unit"/>
                 </group>
-                <field name="line_ids">
+                <field name="line_ids" nolabel="1">
                     <list editable="bottom" create="0" delete="0">
-                        <field name="uom_id" readonly="1"/>
-                        <field name="factor" string="Base Units" readonly="1"/>
+                        <field name="uom_id" string="Unit" readonly="1"/>
+                        <field name="factor" string="Base Units per Unit" readonly="1"/>
                         <field name="quantity_text" placeholder="0"/>
                     </list>
                 </field>
-                <group><field name="total_qty" string="Total Base Quantity"/></group>
+                <field name="invalid_input" invisible="1"/>
+                <div class="alert alert-danger" role="alert" invisible="not invalid_input">
+                    Enter whole nonnegative quantities. Fractional base quantities are not allowed.
+                </div>
+                <group invisible="invalid_input">
+                    <field name="total_qty" string="Total Base Quantity" readonly="1"/>
+                </group>
+                <div class="text-muted">Enter the calculated total in the standard Receipt Quantity field.</div>
                 <footer>
-                    <button name="action_apply" type="object" string="Apply Actual Quantity" class="btn-primary"/>
-                    <button special="cancel" string="Cancel" class="btn-secondary"/>
+                    <button special="cancel" string="Close" class="btn-primary"/>
                 </footer>
             </form>
         </field>
@@ -29,35 +36,10 @@
         <field name="model">stock.picking</field>
         <field name="inherit_id" ref="stock.view_picking_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='move_ids']" position="before">
-                <field name="has_receipt_inputs" invisible="1"/>
-                <field name="receipt_input_move_ids" invisible="1"/>
-            </xpath>
-            <xpath expr="//field[@name='move_ids']" position="attributes">
-                <attribute name="invisible" add="has_receipt_inputs" separator=" or "/>
-            </xpath>
-            <xpath expr="//field[@name='move_ids']" position="after">
-                <field name="receipt_input_ids" nolabel="1"
-                    invisible="not has_receipt_inputs" readonly="state in ('done', 'cancel')"
-                    context="{'default_picking_id': id}">
-                    <list editable="bottom">
-                        <control><create string="Add a line"/></control>
-                        <field name="move_id" string="Product" readonly="id"
-                            domain="[('id', 'in', parent.receipt_input_move_ids)]"
-                            context="{'receipt_input_label': True}"
-                            options="{'no_create': True, 'no_open': True}"/>
-                        <field name="demand_qty" string="Demand (Base)" readonly="1"/>
-                        <field name="allowed_uom_ids" column_invisible="True"/>
-                        <field name="quantity_text" string="Quantity" placeholder="0" class="text-end"/>
-                        <field name="uom_id" string="Unit" domain="[('id', 'in', allowed_uom_ids)]"
-                            options="{'no_create': True, 'no_open': True}"/>
-                        <field name="base_qty" string="Base Qty" readonly="1"/>
-                        <field name="base_uom_id" string="Base Unit" readonly="1"/>
-                    </list>
-                </field>
-            </xpath>
-            <xpath expr="//page[@name='operations']/button[@name='action_put_in_pack']" position="attributes">
-                <attribute name="invisible" add="has_receipt_inputs" separator=" or "/>
+            <xpath expr="//field[@name='move_ids']/list/button[@name='action_show_details']" position="before">
+                <field name="mixed_receipt_available" column_invisible="True"/>
+                <button name="action_mixed_receipt" type="object" string="Calculator" groups="stock.group_stock_user"
+                    invisible="not mixed_receipt_available" column_invisible="parent.picking_type_code != 'incoming'"/>
             </xpath>
         </field>
     </record>

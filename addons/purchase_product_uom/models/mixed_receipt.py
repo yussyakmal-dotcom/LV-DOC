@@ -11,6 +11,23 @@ class StockMove(models.Model):
     mixed_receipt_available = fields.Boolean(compute="_compute_mixed_receipt_available")
     mixed_receipt_confirmed = fields.Boolean(readonly=True, copy=False)
     mixed_receipt_qty = fields.Float(digits=0, readonly=True, copy=False)
+    receipt_input_ids = fields.One2many("purchase.receipt.input", "move_id", copy=False)
+    receipt_input_total = fields.Float(compute="_compute_receipt_input_total", digits="Product Unit")
+
+    @api.depends("receipt_input_ids.base_qty")
+    def _compute_receipt_input_total(self):
+        for move in self:
+            move.receipt_input_total = sum(move.receipt_input_ids.mapped("base_qty"))
+
+    @api.depends("picking_id", "product_id", "location_id", "location_dest_id", "product_uom_qty", "uom_id")
+    @api.depends_context("receipt_input_label")
+    def _compute_display_name(self):
+        super()._compute_display_name()
+        if self.env.context.get("receipt_input_label"):
+            for move in self:
+                move.display_name = "%s | %s %s | #%s" % (
+                    move.product_id.display_name, format(move.product_uom_qty, ".15g"),
+                    move.uom_id.name, move.id or "-")
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -140,17 +157,116 @@ class MixedReceiptLine(models.TransientModel):
     quantity_text = fields.Char(string="Quantity")
 
 
+class ReceiptInput(models.Model):
+    _name = "purchase.receipt.input"
+    _description = "Receipt Quantity by Purchase Unit"
+    _order = "id"
+
+    picking_id = fields.Many2one("stock.picking", required=True, ondelete="cascade", index=True)
+    company_id = fields.Many2one(related="picking_id.company_id", store=True, index=True)
+    move_id = fields.Many2one("stock.move", required=True, ondelete="cascade", index=True)
+    product_id = fields.Many2one(related="move_id.product_id")
+    allowed_uom_ids = fields.Many2many("uom.uom", compute="_compute_allowed_units")
+    uom_id = fields.Many2one("uom.uom", required=True, ondelete="restrict")
+    quantity_text = fields.Char(string="Quantity")
+    base_qty = fields.Float(compute="_compute_base_qty", digits="Product Unit")
+    base_uom_id = fields.Many2one(related="move_id.product_id.uom_id")
+
+    @api.depends("move_id", "move_id.product_id.purchase_conversion_ids.active",
+                 "move_id.product_id.purchase_conversion_ids.uom_id")
+    def _compute_allowed_units(self):
+        for row in self:
+            row.allowed_uom_ids = self.env["uom.uom"].browse(
+                list(row.move_id._mixed_receipt_units()) if row.move_id else [])
+
+    @api.onchange("move_id")
+    def _onchange_move_id(self):
+        self.uom_id = self.move_id.product_id.uom_id
+
+    def _exact_base_qty(self):
+        self.ensure_one()
+        units = self.move_id._mixed_receipt_units()
+        if self.uom_id.id not in units:
+            raise ValidationError(_("Unit is not available for this product."))
+        try:
+            qty = mixed_receipt([(self.quantity_text, units[self.uom_id.id])])
+            if float(qty) != qty:
+                raise ValueError("Quantity cannot be represented exactly")
+            return qty
+        except (ValueError, OverflowError) as exc:
+            raise ValidationError(_("Invalid receipt quantity: %s", str(exc))) from exc
+
+    @api.depends("quantity_text", "uom_id", "move_id", "allowed_uom_ids")
+    def _compute_base_qty(self):
+        for row in self:
+            try:
+                row.base_qty = row._exact_base_qty() if row.move_id and row.uom_id else 0
+            except ValidationError:
+                row.base_qty = 0
+
+    def _check_editable(self):
+        for row in self:
+            row.picking_id.check_access("write")
+            row.move_id.check_access("write")
+            if row.move_id.picking_id != row.picking_id or not row.move_id._mixed_receipt_eligible():
+                raise ValidationError(_("Select an eligible receipt demand line on this transfer."))
+            row._exact_base_qty()
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        with self.env.cr.savepoint():
+            rows = super().create(vals_list)
+            rows._check_editable()
+            return rows
+
+    def write(self, vals):
+        self._check_editable()
+        with self.env.cr.savepoint():
+            result = super().write(vals)
+            self._check_editable()
+            return result
+
+    def unlink(self):
+        self._check_editable()
+        return super().unlink()
+
+
 class StockPicking(models.Model):
     _inherit = "stock.picking"
 
+    receipt_input_ids = fields.One2many("purchase.receipt.input", "picking_id", copy=False)
+    receipt_input_move_ids = fields.Many2many("stock.move", compute="_compute_receipt_input_moves")
+    has_receipt_inputs = fields.Boolean(compute="_compute_receipt_input_moves")
+
+    @api.depends("move_ids.mixed_receipt_available", "receipt_input_ids")
+    def _compute_receipt_input_moves(self):
+        for picking in self:
+            picking.receipt_input_move_ids = picking.move_ids.filtered("mixed_receipt_available")
+            picking.has_receipt_inputs = bool(picking.receipt_input_move_ids or picking.receipt_input_ids)
+
     def button_validate(self):
-        for picking in self.filtered(lambda p: p.state not in ("done", "cancel")):
-            moves = picking.move_ids.filtered(lambda m: m._mixed_receipt_eligible())
-            if moves.filtered(lambda m: not m.mixed_receipt_confirmed or m.quantity != m.mixed_receipt_qty
-                              or bool(m.quantity) != m.picked):
-                raise ValidationError(_("Confirm actual quantities with Mixed UoM for each eligible receipt line, including zero received."))
-            if moves and (picking.move_ids - moves).filtered(lambda m: m.state not in ("done", "cancel") and m.quantity and not m.picked):
-                raise ValidationError(_("Confirm other receipt lines using the native Picked field before validation."))
-            if moves and not any(m.picked and m.quantity for m in picking.move_ids):
-                raise ValidationError(_("No goods confirmed received. Do not validate an empty receipt."))
-        return super().button_validate()
+        with self.env.cr.savepoint():
+            for picking in self.filtered(lambda p: p.state not in ("done", "cancel")):
+                moves = picking.move_ids.filtered(lambda m: m._mixed_receipt_eligible())
+                rows = picking.receipt_input_ids
+                if rows:
+                    rows._check_editable()
+                if rows.move_id - moves:
+                    raise ValidationError(_("A receipt input no longer matches an eligible demand line."))
+                for move in moves:
+                    inputs = rows.filtered(lambda r: r.move_id == move)
+                    if not inputs:
+                        raise ValidationError(_("Enter actual receipt quantity for every demand line, including zero."))
+                    qty = sum(row._exact_base_qty() for row in inputs)
+                    if float(qty) != qty:
+                        raise ValidationError(_("Total quantity cannot be represented exactly."))
+                    if move.quantity != qty:
+                        move.quantity = qty
+                    move.picked = bool(qty)
+                    if move.quantity != qty or move.picked != bool(qty):
+                        raise ValidationError(_("Native receipt changed the actual quantity."))
+                if moves and (picking.move_ids - moves).filtered(lambda m: m.state not in ("done", "cancel") and m.quantity and not m.picked):
+                    raise ValidationError(_("Confirm other receipt lines using native Picked before validation."))
+                if moves and not any(m.picked and m.quantity for m in picking.move_ids):
+                    raise ValidationError(_("No goods confirmed received. Do not validate an empty receipt."))
+            return super().button_validate()

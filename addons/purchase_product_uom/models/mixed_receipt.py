@@ -40,12 +40,12 @@ class StockMove(models.Model):
             raise ValidationError(_('Receipt snapshot can only be set by the wizard.'))
         return super().write(vals)
 
-    def _mixed_receipt_eligible(self):
+    def _mixed_receipt_eligible(self, require_conversion=True):
         self.ensure_one()
         return bool(
             self.purchase_line_id
             and self.purchase_line_id.uom_id == self.product_id.uom_id
-            and (self.purchase_line_id.commercial_normalized or len(self._mixed_receipt_units()) > 1)
+            and (not require_conversion or self.purchase_line_id.commercial_normalized or len(self._mixed_receipt_units()) > 1)
             and self.picking_id.picking_type_code == "incoming"
             and self.location_id.usage == "supplier"
             and self.location_dest_id.usage == "internal"
@@ -171,6 +171,7 @@ class ReceiptInput(models.Model):
     quantity_text = fields.Char(string="Quantity")
     base_qty = fields.Float(compute="_compute_base_qty", digits="Product Unit")
     base_uom_id = fields.Many2one(related="move_id.product_id.uom_id")
+    demand_qty = fields.Float(related="move_id.product_uom_qty", digits="Product Unit")
 
     @api.depends("move_id", "move_id.product_id.purchase_conversion_ids.active",
                  "move_id.product_id.purchase_conversion_ids.uom_id")
@@ -181,7 +182,12 @@ class ReceiptInput(models.Model):
 
     @api.onchange("move_id")
     def _onchange_move_id(self):
-        self.uom_id = self.move_id.product_id.uom_id
+        move = self.move_id
+        if not move:
+            self.uom_id = False
+            return
+        commercial = move.purchase_line_id.commercial_uom_id
+        self.uom_id = commercial if commercial.id in move._mixed_receipt_units() else move.product_id.uom_id
 
     def _exact_base_qty(self):
         self.ensure_one()
@@ -208,7 +214,7 @@ class ReceiptInput(models.Model):
         for row in self:
             row.picking_id.check_access("write")
             row.move_id.check_access("write")
-            if row.move_id.picking_id != row.picking_id or not row.move_id._mixed_receipt_eligible():
+            if row.move_id.picking_id != row.picking_id or not row.move_id._mixed_receipt_eligible(require_conversion=False):
                 raise ValidationError(_("Select an eligible receipt demand line on this transfer."))
             row._exact_base_qty()
 
@@ -221,13 +227,19 @@ class ReceiptInput(models.Model):
 
     def write(self, vals):
         self._check_editable()
+        if "picking_id" in vals and any(row.picking_id.id != vals["picking_id"] for row in self):
+            raise ValidationError(_("Cannot move receipt input to another transfer."))
         with self.env.cr.savepoint():
             result = super().write(vals)
             self._check_editable()
             return result
 
     def unlink(self):
-        self._check_editable()
+        for row in self:
+            row.picking_id.check_access("write")
+            row.move_id.check_access("write")
+            if row.picking_id.state in ("done", "cancel"):
+                raise ValidationError(_("Completed receipt input cannot be deleted."))
         return super().unlink()
 
 
@@ -238,17 +250,68 @@ class StockPicking(models.Model):
     receipt_input_move_ids = fields.Many2many("stock.move", compute="_compute_receipt_input_moves")
     has_receipt_inputs = fields.Boolean(compute="_compute_receipt_input_moves")
 
-    @api.depends("move_ids.mixed_receipt_available", "receipt_input_ids")
+    def _receipt_input_scope(self):
+        self.ensure_one()
+        moves = self.move_ids.filtered(lambda m: m.state not in ("done", "cancel"))
+        if (not moves or not any(m._mixed_receipt_eligible() for m in moves)
+                or any(not m._mixed_receipt_eligible(require_conversion=False) for m in moves)):
+            return self.env["stock.move"]
+        return moves
+
+    @api.depends("move_ids.mixed_receipt_available", "move_ids.state", "receipt_input_ids", "state")
     def _compute_receipt_input_moves(self):
         for picking in self:
-            picking.receipt_input_move_ids = picking.move_ids.filtered("mixed_receipt_available")
+            picking.receipt_input_move_ids = picking._receipt_input_scope()
             picking.has_receipt_inputs = bool(picking.receipt_input_move_ids or picking.receipt_input_ids)
+
+    def _ensure_receipt_inputs(self):
+        """Seed only missing input rows; never copy reserved quantity as actual receipt."""
+        for picking in self:
+            moves = picking._receipt_input_scope()
+            if not moves:
+                continue
+            # Serialize seeding; only metadata created by trusted native lifecycle hooks.
+            picking.env.cr.execute("SELECT id FROM stock_picking WHERE id = %s FOR UPDATE", [picking.id])
+            picking.invalidate_recordset(["receipt_input_ids"])
+            existing = picking.receipt_input_ids.move_id
+            vals = []
+            for move in moves - existing:
+                commercial = move.purchase_line_id.commercial_uom_id
+                unit = commercial if commercial.id in move._mixed_receipt_units() else move.product_id.uom_id
+                vals.append({"picking_id": picking.id, "move_id": move.id, "uom_id": unit.id})
+            if vals:
+                picking.env["purchase.receipt.input"].sudo().create(vals)
+
+    def action_confirm(self):
+        result = super().action_confirm()
+        self._ensure_receipt_inputs()
+        return result
+
+    def action_assign(self):
+        result = super().action_assign()
+        self._ensure_receipt_inputs()
+        return result
+
+    def _create_backorder(self, backorder_moves=None, from_manual_backorder=False):
+        result = super()._create_backorder(backorder_moves=backorder_moves,
+                                           from_manual_backorder=from_manual_backorder)
+        # Native may move a wholly unreceived stock move to the new picking.
+        # Remove only stale input metadata from the old picking; never move quantities.
+        stale = self.receipt_input_ids.filtered(lambda row: row.move_id.picking_id != row.picking_id)
+        if stale:
+            super(ReceiptInput, stale.sudo()).unlink()
+        result._ensure_receipt_inputs()
+        return result
 
     def button_validate(self):
         with self.env.cr.savepoint():
             for picking in self.filtered(lambda p: p.state not in ("done", "cancel")):
-                moves = picking.move_ids.filtered(lambda m: m._mixed_receipt_eligible())
+                moves = picking._receipt_input_scope()
                 rows = picking.receipt_input_ids
+                if not moves:
+                    if rows:
+                        raise ValidationError(_("Receipt conditions changed. Remove the input rows before using native Operations."))
+                    continue
                 if rows:
                     rows._check_editable()
                 if rows.move_id - moves:
@@ -265,8 +328,6 @@ class StockPicking(models.Model):
                     move.picked = bool(qty)
                     if move.quantity != qty or move.picked != bool(qty):
                         raise ValidationError(_("Native receipt changed the actual quantity."))
-                if moves and (picking.move_ids - moves).filtered(lambda m: m.state not in ("done", "cancel") and m.quantity and not m.picked):
-                    raise ValidationError(_("Confirm other receipt lines using native Picked before validation."))
-                if moves and not any(m.picked and m.quantity for m in picking.move_ids):
+                if not any(m.picked and m.quantity for m in moves):
                     raise ValidationError(_("No goods confirmed received. Do not validate an empty receipt."))
             return super().button_validate()

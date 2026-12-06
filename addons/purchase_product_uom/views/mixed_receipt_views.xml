@@ -29,11 +29,39 @@
         <field name="model">stock.picking</field>
         <field name="inherit_id" ref="stock.view_picking_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='move_ids']/list/button[@name='action_show_details']" position="before">
+            <xpath expr="//field[@name='move_ids']/list/field[@name='quantity']" position="before">
                 <field name="mixed_receipt_available" column_invisible="True"/>
-                <field name="mixed_receipt_confirmed" string="Counted" readonly="1" optional="show" column_invisible="parent.picking_type_code != 'incoming'"/>
-                <button name="action_mixed_receipt" type="object" string="Mixed UoM" groups="stock.group_stock_user"
-                    invisible="not mixed_receipt_available" column_invisible="parent.picking_type_code != 'incoming'"/>
+                <field name="receipt_input_total" string="Actual (Base)" readonly="1"
+                    invisible="not mixed_receipt_available" column_invisible="parent.picking_type_code != 'incoming' or not parent.has_receipt_inputs"/>
+            </xpath>
+            <xpath expr="//field[@name='move_ids']/list/field[@name='quantity']" position="attributes">
+                <attribute name="invisible" add="mixed_receipt_available" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='move_ids']/list/field[@name='product_uom_qty']" position="attributes">
+                <attribute name="readonly" add="mixed_receipt_available" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='move_ids']" position="after">
+                <field name="has_receipt_inputs" invisible="1"/>
+                <field name="receipt_input_move_ids" invisible="1"/>
+                <group string="Actual Receipt" invisible="not has_receipt_inputs" colspan="2">
+                    <field name="receipt_input_ids" nolabel="1" colspan="2"
+                        readonly="state in ('done', 'cancel')"
+                        context="{'default_picking_id': id}">
+                        <list editable="bottom">
+                            <control><create string="Add a line"/></control>
+                            <field name="move_id" string="Product / Demand"
+                                domain="[('id', 'in', parent.receipt_input_move_ids)]"
+                                context="{'receipt_input_label': True}"
+                                options="{'no_create': True, 'no_open': True}"/>
+                            <field name="allowed_uom_ids" column_invisible="True"/>
+                            <field name="quantity_text" placeholder="0"/>
+                            <field name="uom_id" string="Unit" domain="[('id', 'in', allowed_uom_ids)]"
+                                options="{'no_create': True, 'no_open': True}"/>
+                            <field name="base_qty" string="Base Qty"/>
+                            <field name="base_uom_id" string="Base Unit"/>
+                        </list>
+                    </field>
+                </group>
             </xpath>
         </field>
     </record>
